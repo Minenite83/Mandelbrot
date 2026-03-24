@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Mandelbrot</title>
+  <style>
+    canvas{
+      position:absolute;
+      top:8px;
+      left:8px;
+    }
+    #overlay{
+      outline:1px solid black;
+      z-index:2;
+    }
+  </style>
+</head>
+<body>
+  <canvas class="fractal" width="400" height="400"></canvas>
+  <canvas class="fractal" width="400" height="400"></canvas>
+  <canvas id="overlay" width="400" height="400"></canvas>
+  <div id="rate-control"></div>
+  <div id="console" style="position:absolute;left:415px;"></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/14.7.0/math.js"></script>
+  <script>
+  	math.config({
+    	number:"BigNumber",
+        precision:64,
+        relTol:1e-60,
+        absTol:1e-63
+    });
+    
+    const max = 100;
+    let resCount = 4;
+    const frameRate = 20;
+    //[-2.5,-2,1.5,2]
+    //-2.01,-2.01; 2,2
+    //ensure these are big numbers as well
+    const grid = {
+      minX:-2n,
+      maxX:2n,
+      minY:-2n,
+      maxY:2n,
+    }
+    const print = function(str,erase = false){
+    	const consEl = document.getElementById("console");
+    	if(erase){
+        	console.clear();
+            consEl.innerHTML = "";
+        }
+        console.log(str);
+    	consEl.innerHTML += str+"<br>";
+    }
+    
+    const zc = function*(c){
+      for(let z = math.complex(0);;){
+        yield z;
+        //z_next = z^2+c
+        z = math.complex(
+          math.add(
+            math.pow(z,2),
+            c
+          )
+        );
+      }
+    };
+    //add code to figure out angle & cut off display lines accordingly
+    function gridConv(a,b,to = true){
+      const scaleX = math.divide(
+        math.bignumber(grid.maxX-grid.minX)
+        ,400
+      );
+      const scaleY = math.divide(
+        math.bignumber(grid.maxY-grid.minY),
+        400
+      );
+      
+      if(to){
+        //(a,b) -> c+di
+        return math.complex(
+          math.add(
+            math.multiply(a,scaleX),
+            grid.minX
+          ),
+          math.subtract(
+            grid.maxY,
+            math.multiply(b,scaleY)
+          )
+        );
+      }
+      else{
+        //a+bi -> (c,d)
+        //-2+2i -> (0,0)
+        //0+0i -> (200,200)
+        //2-2i -> (400,400)
+        return {
+          x:math.divide(
+            math.multiply(
+              math.subtract(a,grid.minX),
+              400
+            ),
+            math.subtract(grid.maxX,grid.minX)
+          ),
+          y:math.evaluate(
+            `400*(${grid.maxY}-${b})/
+            (${grid.maxY-grid.minY})`
+          )
+        }
+      }
+    }
+    
+    const rateControl = document.getElementById("rate-control");
+    let timeNow = Date.now();
+    const timeStart = timeNow;
+    rateControl.addEventListener("click",function(){
+      const timeElapsed = Date.now()-timeNow;
+      timeNow = Date.now();
+      maxIndex = Math.min(maxIndex/timeElapsed*(1000/frameRate),100000);
+    });
+    
+    const fraLayer = document.getElementsByClassName("fractal");
+    const fraCtx = [fraLayer[0].getContext("2d"),fraLayer[1].getContext("2d")];
+    fraCtx[1].fillStyle = "black";
+    fraCtx[1].fillRect(0,0,400,400);
+    
+    let [x,y] = [0,0];
+    let [lay,res,shift] = [0,2**resCount,Math.floor(2**(resCount-1))];
+    let index = 0;
+    let maxIndex = 1000;
+    function loop(){
+      let color = "black";
+      const c = gridConv(x,y);
+      const gen = zc(c);
+      const list = [];
+      let iter = 0;
+      for(let done = false;iter < max && !done;iter++){
+        const z = gen.next().value;
+        for(const num of list){
+          if(z.equals(num)){
+            done = true;
+            break;
+          }
+        }
+        if(math.abs(z) > 2){
+          color = "hsl(240,100%,"+(4*iter+20)+"%)";
+          done = true;
+        }
+        list.push(z);
+      }
+      index += iter+1;
+      fraCtx[lay].fillStyle = color;
+      fraCtx[lay].fillRect(x-shift,y-shift,res,res);
+      
+      x += res;
+      if(x >= 400+shift){
+        y += res;
+        x = 0;
+      }
+      if(y < 400+shift){
+        try{
+          if(index < maxIndex){
+            loop();
+          }
+          else{
+            setTimeout(loop,0);
+            rateControl.click();
+            index = 0;
+          }
+        }
+        catch(e){
+          setTimeout(loop,0);
+          rateControl.click();
+        }
+      }
+      else{
+        fraLayer[lay^1].style.zIndex = 0;
+        fraLayer[lay].style.zIndex = 1;
+        resCount--;
+        [lay,res,shift] = [lay^1,res/2,Math.floor(shift/2)];
+        fraCtx[lay].clearRect(0,0,400,400)
+        if(resCount > -1){
+          y = 0;
+          setTimeout(loop,0);
+          rateControl.click();
+        }
+      }
+    }
+    
+    const overlay = document.getElementById("overlay");
+    const overCtx = document.getElementById("overlay").getContext("2d");
+    overlay.addEventListener("mouseout",function(){
+      overCtx.clearRect(0,0,400,400);
+    });
+    overlay.addEventListener("mousemove",function(e){
+      overCtx.clearRect(0,0,400,400);
+      overCtx.strokeStyle = overCtx.fillStyle = "white";
+      overCtx.beginPath();
+      const curC = gridConv(e.offsetX,e.offsetY);
+      const gen = zc(curC);
+      document.getElementById("console").innerHTML = "";
+      for(let i = 0,z = gen.next().value,prev,next; i < maxIndex; i++){
+        prev = i === 0 ? gridConv(z.re,z.im,false) : next;
+        z = gen.next().value;
+        next = gridConv(z.re,z.im,false);
+        next.x = Number(next.x);
+        next.y = Number(next.y);
+        if(!Number.isFinite(next.x) || !Number.isFinite(next.y)){
+          break;
+        }
+        if(i === 0){
+          overCtx.arc(prev.x,prev.y,2,0,2*Math.PI);
+        }
+        overCtx.moveTo(prev.x,prev.y);
+        overCtx.lineTo(next.x,next.y);
+        if(Math.min(next.x,next.y) > -1 && Math.max(next.x,next.y) < 401){
+          overCtx.moveTo(next.x,next.y);
+          overCtx.arc(next.x,next.y,2,0,2*Math.PI);
+        }
+      }
+      overCtx.stroke();
+      overCtx.fill();
+
+      overCtx.textBaseline = "top";
+      overCtx.font = "15px Arial";
+      const str = curC.toString();
+      let x = e.offsetX;
+      let y = e.offsetY-26;
+      const w = overCtx.measureText(str).width+6;
+      const h = 21;
+      if(x+w >= 400){
+        x = e.offsetX-w;
+      }
+      if(y <= 0){
+        y = e.offsetY+5;
+      }
+      overCtx.fillStyle = "white";
+      overCtx.fillRect(x,y,w,h);
+      overCtx.fillStyle = "black";
+      overCtx.fillText(str,x+3,y+3);
+    });
+    
+    loop();
+  </script>
+</body>
+</html>
