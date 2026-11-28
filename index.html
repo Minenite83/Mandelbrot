@@ -199,7 +199,7 @@
       const curC = gridConv(e.offsetX,e.offsetY);
       const gen = zc(curC);
       document.getElementById("console").innerHTML = "";
-      for(let i = 0,z = gen.next().value,prev,next; i < maxIndex; i++){
+      for(let i = 0,z = gen.next().value,prev,next; i < max; i++){
         prev = i === 0 ? gridConv(z.re,z.im,false) : next;
         z = gen.next().value;
         next = gridConv(z.re,z.im,false);
